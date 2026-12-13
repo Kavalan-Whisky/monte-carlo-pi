@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蒙地卡羅 π Monte Carlo Pi</title>
+<meta name="description" content="用隨機投鏢估計 π、不規則形狀面積與定積分，附收斂圖與信賴區間">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#070d18;color:#e8eef7}
+header{padding:22px 16px 4px;text-align:center}h1{margin:0;font-size:1.65rem}.sub{color:#9fb3c8;margin:6px auto;max-width:780px;line-height:1.55}
+main{max-width:980px;margin:auto;padding:10px 12px 20px}
+.panel{background:#101b2d;border:1px solid #22354f;border-radius:16px;padding:16px;margin:12px 0}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}}
+canvas{width:100%;height:auto;background:#050a13;border:1px solid #2b3d55;border-radius:12px;display:block}
+canvas#board{aspect-ratio:1}canvas#chart{aspect-ratio:1}
+.cap{color:#93a9bf;font-size:.85rem;text-align:center;margin:6px 0 0}
+.ctrl{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}@media(min-width:680px){.ctrl{grid-template-columns:1fr 1fr 1fr}}
+label{display:block;color:#b9cbdd;font-size:.92rem}label b{color:#fff;float:right}
+select,input[type=number]{width:100%;padding:10px;border-radius:9px;background:#0d1828;color:#fff;border:1px solid #35506f;margin-top:5px;font-size:.95rem}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+button{padding:10px 16px;border:1px solid #35506f;background:#16263d;color:#dbeafe;border-radius:10px;cursor:pointer;font-size:.95rem}
+button:hover{background:#1d3352}button.primary{background:#b45309;border-color:#f59e0b;color:#fff;font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:9px;margin:12px 0}
+.stat{background:#0d1828;border:1px solid #263c57;border-radius:11px;padding:10px}.stat span{display:block;color:#93a9bf;font-size:.8rem}.stat strong{font-size:1.12rem;word-break:break-all}
+.big{text-align:center;font-size:1.05rem;color:#cbd5e1}.big strong{font-size:1.9rem;color:#fbbf24;font-family:ui-monospace,monospace}
+.note{color:#9fb3c8;line-height:1.65;font-size:.92rem}.note code{color:#fcd34d}
+footer{max-width:980px;margin:auto;padding:6px 16px 28px;color:#7d93ab;font-size:.85rem;line-height:1.6;text-align:center}
+</style></head><body>
+<header><h1>🎯 蒙地卡羅 π</h1>
+<p class="sub">朝正方形隨機投鏢：落在內切圓內的比例 ≈ 圓面積 ÷ 方形面積 = π/4，所以 π ≈ 4 ×（圓內鏢數 ÷ 總鏢數）。投得越多，估計越準——誤差約以 1/√n 的速度縮小，這正是大數法則。</p></header>
+<main>
+<section class="panel">
+<p class="big"><span id="estLabel">π 估計值</span><br><strong id="bigEst">—</strong></p>
+<div class="grid">
+<div><canvas id="board" width="640" height="640" aria-label="投鏢畫布"></canvas>
+<p class="cap" id="boardCap">綠＝落在目標內，紅＝落在目標外</p></div>
+<div><canvas id="chart" width="640" height="640" aria-label="收斂圖"></canvas>
+<p class="cap">收斂圖：估計值 vs 樣本數（對數軸），黃線＝真值，陰影＝95% 信賴區間</p></div>
+</div>
+<div class="row">
+<button id="btnPlay" class="primary">▶ 開始投鏢</button>
+<button id="btnStep">🎯 投 1,000 鏢</button>
+<button id="btnReset">🔄 重置</button>
+</div>
+<div class="stats">
+<div class="stat"><span>樣本數 n</span><strong id="stN">0</strong></div>
+<div class="stat"><span>命中（內）</span><strong id="stIn">0</strong></div>
+<div class="stat"><span>命中率 p̂</span><strong id="stP">—</strong></div>
+<div class="stat"><span>真值 True</span><strong id="stTrue">3.141593</strong></div>
+<div class="stat"><span>絕對誤差 |誤差|</span><strong id="stErr">—</strong></div>
+<div class="stat"><span>相對誤差</span><strong id="stRel">—</strong></div>
+<div class="stat"><span>標準誤 SE</span><strong id="stSE">—</strong></div>
+<div class="stat"><span>95% 信賴區間</span><strong id="stCI">—</strong></div>
+</div>
+<div class="ctrl">
+<label>估計模式 Mode
+<select id="selMode">
+<option value="pi" selected>π：單位圓面積</option>
+<option value="blob">不規則形狀面積（花瓣形）</option>
+<option value="integral">函數積分 ∫₀^π sin x dx</option>
+</select></label>
+<label>投鏢速度（每幀鏢數）
+<select id="selSpeed">
+<option value="10">慢速 10</option>
+<option value="100">100</option>
+<option value="1000" selected>1,000</option>
+<option value="5000">5,000</option>
+<option value="20000">極速 20,000</option>
+</select></label>
+<label>隨機種子 Seed（重置時套用）
+<input id="inpSeed" type="number" value="42" step="1"></label>
+</div>
+<p class="note" id="modeNote"></p>
+<p class="note"><b>信賴區間</b>採常態近似：估計值 ± 1.96 × SE，其中 SE =（包圍盒面積）× √[p̂(1−p̂)/n]。想把誤差再縮小 10 倍，樣本數必須增加 100 倍——這就是蒙地卡羅法的 √n 收斂率。<b>種子</b>使用 mulberry32 偽隨機產生器：相同種子會重現完全相同的鏢序，方便課堂重現實驗；改種子後按「重置」即可換一條隨機序列。畫布最多繪製最近 20,000 個鏢點，統計則計入全部樣本。</p>
+</section>
+</main>
+<footer>免責聲明：本網站為非營利教育與資訊用途的互動模擬，結果僅供學習與娛樂，不構成任何專業建議。所有運算皆在本機瀏覽器執行，不蒐集個人資料。</footer>
+<script>
+"use strict";
+/* ---------- core logic (pure, testable) ---------- */
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+/* Each mode: sample uniformly in a bounding box of known area;
+   estimate = boxArea * inside/total. True values are analytic. */
+const MODES={
+ pi:{label:"π 估計值",boxArea:4,trueValue:Math.PI,
+  note:"模式 π：在 [−1,1]² 正方形（面積 4）內投鏢，命中單位圓 x²+y²≤1。圓面積 π，故估計值 = 4×命中率。",
+  sample:rng=>({x:rng()*2-1,y:rng()*2-1}),
+  inside:(x,y)=>x*x+y*y<=1},
+ blob:{label:"花瓣形面積估計值",boxArea:4,
+  /* r(θ)=a+b·sin(3θ); area = ½∫r²dθ = π(a²+b²/2), a=.62 b=.22 */
+  trueValue:Math.PI*(0.62*0.62+0.22*0.22/2),
+  note:"不規則形狀：極座標花瓣 r(θ)=0.62+0.22·sin(3θ)，包在 [−1,1]² 內投鏢，估計值 = 4×命中率。真值由 ½∫r²dθ = π(a²+b²/2) 解析求得。",
+  sample:rng=>({x:rng()*2-1,y:rng()*2-1}),
+  inside:(x,y)=>{const r=Math.hypot(x,y);if(r===0)return true;
+   const th=Math.atan2(y,x);return r<=0.62+0.22*Math.sin(3*th);}},
+ integral:{label:"∫₀^π sin x dx 估計值",boxArea:Math.PI,trueValue:2,
+  note:"函數積分：在 [0,π]×[0,1] 矩形（面積 π）內投鏢，命中曲線 y=sin x 下方。估計值 = π×命中率，真值 ∫₀^π sin x dx = 2。",
+  sample:rng=>({x:rng()*Math.PI,y:rng()}),
+  inside:(x,y)=>y<=Math.sin(x)}
+};
+function createSim(mode,seed){
+ if(!MODES[mode])throw new Error("unknown mode: "+mode);
+ return{mode,seed:seed>>>0,rng:mulberry32(seed),n:0,inside:0,
+  points:[],history:[],maxPoints:20000};
+}
+function estimate(sim){
+ if(sim.n===0)return null;
+ return MODES[sim.mode].boxArea*sim.inside/sim.n;
+}
+function stdErr(sim){
+ if(sim.n===0)return null;
+ const p=sim.inside/sim.n;
+ return MODES[sim.mode].boxArea*Math.sqrt(p*(1-p)/sim.n);
+}
+function ci95(sim){
+ const est=estimate(sim),se=stdErr(sim);
+ if(est===null)return null;
+ return{lo:est-1.96*se,hi:est+1.96*se,halfWidth:1.96*se};
+}
+function throwDarts(sim,count,record){
+ const m=MODES[sim.mode];
+ for(let i=0;i<count;i++){
+  const pt=m.sample(sim.rng),hit=m.inside(pt.x,pt.y);
+  sim.n++;if(hit)sim.inside++;
+  if(record!==false){
+   sim.points.push({x:pt.x,y:pt.y,hit});
+   if(sim.points.length>sim.maxPoints)sim.points.shift();
+  }
+ }
+ const est=estimate(sim),se=stdErr(sim);
+ sim.history.push({n:sim.n,est,lo:est-1.96*se,hi:est+1.96*se});
+ if(sim.history.length>600) /* thin out, keep shape on log axis */
+  sim.history=sim.history.filter((_,i)=>i%2===0||i===sim.history.length-1);
+ return{n:sim.n,inside:sim.inside,estimate:est,stdErr:se};
+}
+function simStats(sim){
+ const m=MODES[sim.mode],est=estimate(sim),se=stdErr(sim),ci=ci95(sim);
+ return{n:sim.n,inside:sim.inside,p:sim.n?sim.inside/sim.n:null,
+  estimate:est,trueValue:m.trueValue,
+  absError:est===null?null:Math.abs(est-m.trueValue),
+  relError:est===null?null:Math.abs(est-m.trueValue)/m.trueValue,
+  stdErr:se,ci};
+}
+/* ---------- app state + UI ---------- */
+const $=id=>document.getElementById(id);
+const board=$("board"),chart=$("chart");
+let bctx=null,cctx=null;
+try{bctx=board.getContext("2d");}catch(e){bctx=null;}
+try{cctx=chart.getContext("2d");}catch(e){cctx=null;}
+const state={sim:createSim("pi",42),playing:false,batch:1000};
+function fmt(v,d){return v===null||v===undefined?"—":Number(v).toFixed(d===undefined?6:d);}
+function setStats(){
+ const s=simStats(state.sim);
+ $("estLabel").textContent=MODES[state.sim.mode].label;
+ $("bigEst").textContent=fmt(s.estimate);
+ $("stN").textContent=s.n.toLocaleString("en-US");
+ $("stIn").textContent=s.inside.toLocaleString("en-US");
+ $("stP").textContent=s.p===null?"—":(100*s.p).toFixed(3)+"%";
+ $("stTrue").textContent=fmt(s.trueValue);
+ $("stErr").textContent=fmt(s.absError);
+ $("stRel").textContent=s.relError===null?"—":(100*s.relError).toFixed(4)+"%";
+ $("stSE").textContent=fmt(s.stdErr);
+ $("stCI").textContent=s.ci?"["+fmt(s.ci.lo,5)+", "+fmt(s.ci.hi,5)+"]":"—";
+ $("modeNote").textContent=MODES[state.sim.mode].note;
+}
+function toPx(x,y,W){
+ if(state.sim.mode==="integral")return[x/Math.PI*W,(1-y)*W];
+ return[(x+1)/2*W,(1-(y+1)/2)*W];
+}
+function drawBoard(){
+ if(!bctx)return;
+ const W=board.width,mode=state.sim.mode;
+ bctx.fillStyle="#050a13";bctx.fillRect(0,0,W,W);
+ bctx.strokeStyle="rgba(148,163,184,.5)";bctx.lineWidth=1.5;
+ bctx.strokeRect(1,1,W-2,W-2);
+ bctx.beginPath();
+ if(mode==="pi"){bctx.arc(W/2,W/2,W/2-2,0,Math.PI*2);}
+ else if(mode==="blob"){
+  for(let i=0;i<=240;i++){const th=i/240*Math.PI*2;
+   const r=0.62+0.22*Math.sin(3*th);
+   const p=toPx(r*Math.cos(th),r*Math.sin(th),W);
+   i?bctx.lineTo(p[0],p[1]):bctx.moveTo(p[0],p[1]);}
+  bctx.closePath();
+ }else{
+  for(let i=0;i<=240;i++){const x=i/240*Math.PI;
+   const p=toPx(x,Math.sin(x),W);
+   i?bctx.lineTo(p[0],p[1]):bctx.moveTo(p[0],p[1]);}
+  bctx.lineTo(W,W);bctx.lineTo(0,W);bctx.closePath();
+ }
+ bctx.fillStyle="rgba(52,211,153,.10)";bctx.fill();
+ bctx.strokeStyle="rgba(52,211,153,.85)";bctx.lineWidth=2;bctx.stroke();
+ state.sim.points.forEach(pt=>{
+  const p=toPx(pt.x,pt.y,W);
+  bctx.fillStyle=pt.hit?"rgba(52,211,153,.75)":"rgba(248,113,113,.65)";
+  bctx.fillRect(p[0]-1.4,p[1]-1.4,2.8,2.8);
+ });
+}
+function drawChart(){
+ if(!cctx)return;
+ const W=chart.width,H=chart.height,sim=state.sim,hist=sim.history;
+ const truth=MODES[sim.mode].trueValue;
+ cctx.fillStyle="#050a13";cctx.fillRect(0,0,W,H);
+ const padL=58,padR=14,padT=26,padB=42;
+ const maxN=Math.max(100,sim.n);
+ const xOf=n=>padL+(Math.log10(Math.max(1,n))/Math.log10(maxN))*(W-padL-padR);
+ let lo=truth,hi=truth;
+ hist.forEach(h=>{lo=Math.min(lo,h.lo);hi=Math.max(hi,h.hi);});
+ if(hi-lo<1e-9){hi+=0.05;lo-=0.05;}
+ const pad=(hi-lo)*0.12;hi+=pad;lo-=pad;
+ const yOf=v=>padT+(1-(v-lo)/(hi-lo))*(H-padT-padB);
+ cctx.strokeStyle="rgba(100,130,170,.35)";cctx.lineWidth=1;
+ cctx.fillStyle="#93a9bf";cctx.font="17px system-ui";cctx.textAlign="right";
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=yOf(v);
+  cctx.beginPath();cctx.moveTo(padL,y);cctx.lineTo(W-padR,y);cctx.stroke();
+  cctx.fillText(v.toFixed(3),padL-6,y+6);}
+ cctx.textAlign="center";
+ for(let e=0;Math.pow(10,e)<=maxN*10;e++){const n=Math.pow(10,e);
+  if(n>maxN&&e>0)break;
+  cctx.fillText("10^"+e,xOf(Math.min(n,maxN)),H-padB+24);}
+ cctx.fillText("樣本數 n（對數軸）",W/2,H-4);
+ /* CI band */
+ if(hist.length>1){
+  cctx.beginPath();
+  hist.forEach((h,i)=>{const x=xOf(h.n),y=yOf(h.hi);
+   i?cctx.lineTo(x,y):cctx.moveTo(x,y);});
+  for(let i=hist.length-1;i>=0;i--)cctx.lineTo(xOf(hist[i].n),yOf(hist[i].lo));
+  cctx.closePath();cctx.fillStyle="rgba(56,189,248,.20)";cctx.fill();
+ }
+ /* true value line */
+ cctx.beginPath();cctx.moveTo(padL,yOf(truth));cctx.lineTo(W-padR,yOf(truth));
+ cctx.strokeStyle="#f59e0b";cctx.lineWidth=2.5;cctx.stroke();
+ cctx.fillStyle="#fbbf24";cctx.textAlign="left";
+ cctx.fillText("真值 "+truth.toFixed(5),padL+6,yOf(truth)-8);
+ /* estimate line */
+ if(hist.length){
+  cctx.beginPath();
+  hist.forEach((h,i)=>{const x=xOf(h.n),y=yOf(h.est);
+   i?cctx.lineTo(x,y):cctx.moveTo(x,y);});
+  cctx.strokeStyle="#38bdf8";cctx.lineWidth=2.5;cctx.stroke();
+  const last=hist[hist.length-1];
+  cctx.beginPath();cctx.arc(xOf(last.n),yOf(last.est),5,0,Math.PI*2);
+  cctx.fillStyle="#7dd3fc";cctx.fill();
+ }
+}
+function draw(){setStats();drawBoard();drawChart();}
+function stepBatch(count){
+ const r=throwDarts(state.sim,count||state.batch);
+ draw();return r;
+}
+function reset(mode,seed){
+ state.sim=createSim(mode||state.sim.mode,
+  seed===undefined?Number($("inpSeed").value)||0:seed);
+ setPlaying(false);draw();
+ return state.sim;
+}
+function setPlaying(on){
+ state.playing=!!on;
+ $("btnPlay").textContent=state.playing?"⏸ 暫停":"▶ 開始投鏢";
+}
+function loop(){
+ if(typeof requestAnimationFrame!=="function")return;
+ requestAnimationFrame(loop);
+ if(state.playing)stepBatch(state.batch);
+}
+$("btnPlay").addEventListener("click",()=>setPlaying(!state.playing));
+$("btnStep").addEventListener("click",()=>stepBatch(1000));
+$("btnReset").addEventListener("click",()=>reset());
+$("selMode").addEventListener("change",e=>reset(e.target.value));
+$("selSpeed").addEventListener("change",e=>{state.batch=Number(e.target.value);});
+draw();
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+window.__app={MODES,mulberry32,createSim,throwDarts,estimate,stdErr,ci95,simStats,
+ state,stepBatch,reset,setPlaying,draw,getSim:()=>state.sim};
+</script></body></html>
